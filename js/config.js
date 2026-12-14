@@ -12,7 +12,7 @@ export const ESCRITORIO = {
   nome: 'Pretorian',                         // [NOME] como deve aparecer no site
   cidade: 'Maceió',
   crc: 'CRC-AL 001257/O',                  // ex.: CRC-SP 000000/O-0
-  whatsapp: '[NÚMERO]',                      // só dígitos, com 55 e DDD: 5511999999999
+  whatsapp: '558299488840',                    // só dígitos, com 55 e DDD: 5511999999999
   politicaPrivacidadeUrl: '[POLÍTICA DE PRIVACIDADE]', // URL completa da política
   diferenciais: [
     'Mais de 21 anos de empresa sólida',
