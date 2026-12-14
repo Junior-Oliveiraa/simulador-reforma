@@ -1,0 +1,12 @@
+{
+  "name": "simulador-reforma-tributaria",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "test": "node --test tests/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,18 @@
+# Dependências e builds
+node_modules/
+
+# Variáveis de ambiente: a chave do webhook nunca vai para o repositório
+.env
+.env.*
+
+# Vercel
+.vercel/
+
+# Arquivos temporários das revisões de design
+.taste-skill/
+shots/
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini
