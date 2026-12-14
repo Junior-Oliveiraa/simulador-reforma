@@ -1,7 +1,7 @@
 # Simulador da reforma tributária (Pretorian)
 
 Landing page com simulador de impacto da reforma tributária no preço e na margem,
-cadastro para liberar o relatório completo e envio do lead para um webhook ou CRM.
+cadastro para liberar o resultado e o relatório e envio do lead ao CRM da Pretorian.
 
 ## Antes de publicar
 
@@ -9,9 +9,12 @@ cadastro para liberar o relatório completo e envio do lead para um webhook ou C
    (`ESCRITORIO`): cidade, registro no CRC, número do WhatsApp (só dígitos, com 55),
    link da política de privacidade e os três diferenciais.
 2. **Webhook/CRM**: na hospedagem, crie as variáveis de ambiente
-   - `LEAD_WEBHOOK_URL`: endereço que recebe o lead (POST em JSON)
-   - `LEAD_WEBHOOK_TOKEN`: chave enviada como `Authorization: Bearer ...`
+   - `LEAD_WEBHOOK_URL`: endereço do webhook do CRM, com o `?token=` no final (POST em JSON)
+   - `LEAD_WEBHOOK_TOKEN` (opcional): chave enviada como `Authorization: Bearer ...`,
+     para um destino que peça a chave no cabeçalho
    A chave fica só no servidor. O navegador fala apenas com `/api/lead`.
+   Para testar no computador, crie um arquivo `.env` (ele não vai para o GitHub) com
+   `LEAD_WEBHOOK_URL=...`: com ele, os testes locais criam leads de verdade no CRM.
 3. **Medição**: se usar Google Tag Manager, preencha `RASTREAMENTO.gtmId` em
    `js/config.js`. Ele só carrega depois que a pessoa clica em "Permitir".
 
@@ -42,9 +45,15 @@ node --test tests/calc.test.mjs
 
 ## O que o webhook recebe
 
-`lead` (nome, WhatsApp, e-mail, CNPJ opcional, autorização de contato comercial),
-`respostas`, `resultado` (direção, `anoFinal`, `variacaoFinal`, `precoFinal`, `margemFinalMantendoPreco` e ano a ano; a simulação vai até 2029), `classificacao`
-(nota, pontos e motivos), `utm` e a data de recebimento.
+O formato do webhook de leads do CRM da Pretorian (`lib/crm.js`): `nome`, `email`,
+`whatsapp` (com 55), `cnpj` (se informado), `formulario`, `page_url`, `utm_*`,
+`mensagem` (resumo do resultado e a nota) e `respostas`: cada pergunta do simulador
+com a resposta já legível, o resultado até 2029, o preço ano a ano, a classificação do
+lead com os motivos e o registro de que o contato comercial foi autorizado pelo aviso
+exibido no envio do formulário (não há mais caixa de marcar).
+
+O CRM responde 200 mesmo quando recusa um lead (`{ "ok": false }`); o servidor
+confere a resposta e, nesse caso, mostra o erro ao visitante com o link do WhatsApp.
 
 Regras da classificação (`lib/score.js`): pontos por faturamento (0 a 3), tamanho do
 impacto (0 a 2) e interesse em trocar de contador (0 a 2). Quente com 5 ou mais,

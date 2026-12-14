@@ -282,8 +282,6 @@ input::placeholder { color: #9A978E; font-weight: 400; }
 .campo-isca { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .aviso-dados { font-size: .8438rem; line-height: 1.5; color: var(--grafite); }
 .aviso-dados a { color: var(--preto); font-weight: 600; }
-.check { display: flex; gap: 12px; align-items: flex-start; font-size: .9375rem; line-height: 1.45; cursor: pointer; }
-.check input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--preto); }
 .envio-erro { color: var(--erro); font-size: .9375rem; font-weight: 600; background: #FDF0EF; padding: 12px 14px; border-radius: 10px; }
 .envio-erro:empty { display: none; }
 .botao-ajustar { margin-top: 10px; }

@@ -163,3 +163,26 @@ test('Custo sem crédito: salários, despesas sem nota e compras de MEI', () => 
   perto(novo.conclusao.precoFinal, antigo.conclusao.precoFinal);
   assert.ok(faltando(base).includes('semCredito'));
 });
+
+test('Lead no formato do CRM: campos reconhecidos e respostas legíveis', async () => {
+  const { leadParaCrm } = await import('../lib/crm.js');
+  const { classificar } = await import('../lib/score.js');
+  const r = { tipo: 'servico', setor: 'outroServico', faturamento: '100a400', clientes: 'empresas', regime: 'presumido', regimeIbsCbs: 'regular',
+    custo: 1200, modo: 'preco', preco: 2000, issIcms: 0.05, pisCofins: 0.0365, semCreditoSalarios: 0.5, semCreditoSemNota: 0.08, semCreditoMei: 0.02,
+    funcionarios: '6a20', contador: 'nao', preocupacao: 'preco', tipicos: [] };
+  const res = simular(r);
+  const c = leadParaCrm({ lead: { nome: 'Ana', email: 'ana@exemplo.test', whatsapp: '5582999990000', cnpj: null, autorizaContatoComercial: true },
+    respostas: r, resultado: res, classificacao: classificar(r, res), utm: { utm_source: 'google', gclid: null }, pagina: 'https://exemplo.test/' });
+  assert.equal(c.nome, 'Ana');
+  assert.equal(c.whatsapp, '5582999990000');
+  assert.equal(c.page_url, 'https://exemplo.test/');
+  assert.equal(c.utm_source, 'google');
+  assert.equal('gclid' in c, false);
+  assert.equal('cnpj' in c, false);
+  assert.equal(c.respostas['Regime de impostos'], 'Lucro Presumido');
+  assert.equal(c.respostas['Salários e pró-labore no custo'], '50%');
+  assert.equal(c.respostas['PIS e Cofins'], '3,65%');
+  assert.match(c.respostas['Contato comercial'], /aviso/);
+  assert.equal('Margem desejada' in c.respostas, false);
+  assert.match(c.respostas.Resultado, /até 2029/);
+});

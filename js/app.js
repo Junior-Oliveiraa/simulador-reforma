@@ -701,8 +701,7 @@ function formLead(rotuloBotao) {
     <div class="campo"><label for="l-email">E-mail</label><input id="l-email" name="email" type="email" autocomplete="email" maxlength="120" aria-describedby="le-email"><p class="campo-erro" id="le-email" aria-live="polite"></p></div>
     <div class="campo"><label for="l-cnpj">CNPJ <span class="opcional">(opcional)</span></label><input id="l-cnpj" name="cnpj" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" aria-describedby="le-cnpj"><p class="campo-erro" id="le-cnpj" aria-live="polite"></p></div>
     <div class="campo-isca" aria-hidden="true"><label for="l-x9">Deixe em branco</label><input id="l-x9" name="x9" tabindex="-1" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore></div>
-    <p class="aviso-dados">Ao enviar, o escritório ${esc(ESCRITORIO.nome)} recebe seu nome, WhatsApp, e-mail, CNPJ (se informado), suas respostas e o resultado. Usamos esses dados para mostrar o resultado e o relatório e registrar sua simulação. <a href="${esc(linkPolitica())}" target="_blank" rel="noopener">Política de Privacidade</a></p>
-    <label class="check"><input type="checkbox" name="autoriza"><span>Autorizo o escritório ${esc(ESCRITORIO.nome)} a me procurar por WhatsApp ou e-mail para oferecer seus serviços.</span></label>
+    <p class="aviso-dados">Ao enviar, você autoriza a ${esc(ESCRITORIO.nome)} a entrar em contato por WhatsApp, e-mail ou telefone e a enviar comunicações comerciais sobre os seus serviços. Recebemos seu nome, WhatsApp, e-mail, CNPJ (se informado), suas respostas e o resultado, e usamos esses dados para mostrar o resultado e o relatório, registrar sua simulação e fazer esse contato. Você pode pedir para não receber mais a qualquer momento. <a href="${esc(linkPolitica())}" target="_blank" rel="noopener">Política de Privacidade</a></p>
     <button class="botao botao-preto botao-largo" type="submit">${esc(rotuloBotao)}</button>
     <p class="envio-erro" data-envio-erro role="alert"></p>
   </form>`;
@@ -762,7 +761,7 @@ function ligarForm(res) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          lead: { nome: dados.nome, whatsapp: dados.whatsapp, email: dados.email, cnpj: dados.cnpj, autorizaContatoComercial: dados.autoriza === 'on' },
+          lead: { nome: dados.nome, whatsapp: dados.whatsapp, email: dados.email, cnpj: dados.cnpj, autorizaContatoComercial: true },
           respostas,
           utm: lerUtm(),
           pagina: location.origin + location.pathname,

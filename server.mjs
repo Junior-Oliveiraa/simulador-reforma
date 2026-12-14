@@ -1,5 +1,5 @@
 // Servidor local para testar: node server.mjs  ->  http://localhost:4321
-// Sem LEAD_WEBHOOK_URL, o lead só aparece no terminal.
+// Sem LEAD_WEBHOOK_URL (no .env), o lead só aparece no terminal.
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { handleLead } from './lib/lead.js';
 
 const RAIZ = path.dirname(fileURLToPath(import.meta.url));
+// .env (fora do GitHub) com LEAD_WEBHOOK_URL: com ele, o teste local envia para o CRM de verdade.
+try { process.loadEnvFile(path.join(RAIZ, '.env')); } catch { /* sem .env: o lead só aparece no terminal */ }
 const PORTA = Number(process.env.PORT) || 4321;
 const TIPOS = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
