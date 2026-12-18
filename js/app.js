@@ -1,5 +1,5 @@
-import { ESCRITORIO, PREMISSAS, TIPICOS, LIMITES, SUGESTAO_REGIME_SETOR, PRAZOS, RASTREAMENTO } from './config.js';
-import { simular, usaIva } from './calc.js';
+import { ESCRITORIO, PREMISSAS, TIPICOS, FATURAMENTO, SUGESTAO_REGIME_SETOR, PRAZOS, RASTREAMENTO } from './config.js';
+import { simular, usaIva, validarResposta, validarCenario } from './calc.js';
 
 // Último ano simulado (hoje, 2029). Os textos acompanham config.js.
 const ANO_FIM = PREMISSAS.anos[PREMISSAS.anos.length - 1];
@@ -97,7 +97,13 @@ const SETORES = {
   ],
 };
 const ROTULO = {
-  faturamento: { ate30: 'até R$ 30 mil', '30a100': 'R$ 30 mil a 100 mil', '100a400': 'R$ 100 mil a 400 mil', '400a1500': 'R$ 400 mil a 1,5 milhão', acima1500: 'mais de R$ 1,5 milhão' },
+  faturamento: Object.fromEntries(Object.entries(FATURAMENTO).map(([k, f]) => [k, f.rotulo])),
+};
+// Em qual pergunta cada campo é respondido: para levar a pessoa de volta ao que precisa mudar.
+const PASSO_DO_CAMPO = {
+  regime: 'regime', custo: 'custo', preco: 'precoMargem', margem: 'precoMargem', das: 'das', fracPisCofins: 'fracoes', fracIcmsIss: 'fracoes',
+  issIcms: 'issIcms', pisCofins: 'pisCofins', creditoIcms: 'creditos', creditoPisCofins: 'creditos',
+  semCreditoSalarios: 'semCredito', semCreditoSemNota: 'semCredito', semCreditoMei: 'semCredito',
 };
 
 const PASSOS = [
@@ -130,6 +136,7 @@ const PASSOS = [
       op('real', 'Lucro Real', 'Imposto de renda sobre o lucro apurado'),
       op('naoSei', 'Não sei'),
     ],
+    validar: (v, r) => (v === 'simples' ? validarCenario({ ...r, regime: 'simples' })?.mensagem || '' : ''),
     aoEscolher(v, r) {
       if (v === 'naoSei') {
         r.regime = ['400a1500', 'acima1500'].includes(r.faturamento) ? 'presumido' : 'simples';
@@ -199,7 +206,6 @@ const PASSOS = [
       { campo: 'fracPisCofins', rotulo: 'PIS e Cofins', tipico: TIPICOS.fracPisCofins[r.tipo] },
       { campo: 'fracIcmsIss', rotulo: r.tipo === 'produto' ? 'ICMS' : 'ISS', tipico: TIPICOS.fracIcmsIss[r.tipo] },
     ],
-    validarJunto: (r) => (r.fracPisCofins + r.fracIcmsIss > 1 ? 'Juntas, as duas partes não podem passar de 100% do DAS.' : ''),
   },
   {
     id: 'issIcms', tipo: 'numero', campo: 'issIcms', unidade: '%', mostrar: (r) => ehLucro(r) && !ehEspecifico(r),
@@ -297,6 +303,8 @@ function cabecalho(passo) {
     </div>`;
 }
 
+let avisoPasso = '';
+
 function renderPergunta() {
   let passo = PASSOS[estado.indice];
   if (!passo || (passo.mostrar && !passo.mostrar(R()))) {
@@ -317,13 +325,15 @@ function renderPergunta() {
       ${ops.map((o) => `<button type="button" class="opcao" data-valor="${esc(o.valor)}" aria-pressed="${atual === o.valor}">
         <span class="opcao-rotulo">${esc(o.rotulo)}</span>${o.desc ? `<span class="opcao-desc">${esc(o.desc)}</span>` : ''}
       </button>`).join('')}
-    </div>`;
+    </div>
+    <p class="campo-erro" data-erro-opcoes role="alert"></p>`;
   } else if (passo.tipo === 'numero') {
     const tip = passo.tipico ? passo.tipico(r) : null;
     const v = r[passo.campo];
     const mostra = passo.unidade === '%' ? (v === undefined ? '' : numInput(v * 100)) : numInput(v);
     corpo = `<form class="sim-form" data-form novalidate>
       ${campoNumero({ id: passo.campo, unidade: passo.unidade, valor: mostra, rotulo: titulo, exemplo: passo.exemplo, oculto: true })}
+      <p class="campo-erro" data-erro-junto aria-live="polite"></p>
       ${acoes(tip !== null && tip !== undefined ? `Não sei (usar ${pct(tip)})` : '')}
     </form>`;
   } else if (passo.tipo === 'varios') {
@@ -349,17 +359,20 @@ function renderPergunta() {
           ? campoNumero({ id: 'preco', unidade: 'R$', valor: v, rotulo: 'Preço de venda hoje', exemplo: 'Ex.: 1.800,00' })
           : campoNumero({ id: 'margem', unidade: '%', valor: v, rotulo: 'Margem que você quer ganhar, em % do preço' })}
       </div>
+      <p class="campo-erro" data-erro-junto aria-live="polite"></p>
       ${acoes(`Não sei (usar margem de ${pct(TIPICOS.margem, 0)})`)}
     </form>`;
   }
 
   raiz().innerHTML = `${cabecalho(passo)}
     <div class="sim-passo${interagiu && !semMovimento() ? ' entra' : ''}">
+      ${avisoPasso ? `<p class="sim-alerta" role="alert">${esc(avisoPasso)}</p>` : ''}
       <h2 class="sim-pergunta" id="sim-q" tabindex="-1">${esc(titulo)}</h2>
       ${ajuda ? `<p class="sim-ajuda">${esc(ajuda)}</p>` : ''}
       ${corpo}
     </div>`;
 
+  avisoPasso = '';
   ligarPergunta(passo);
   if (interagiu) {
     $('#sim-q').focus({ preventScroll: true });
@@ -420,12 +433,8 @@ function validarCampo(id, unidade, texto) {
   if (!texto.trim()) return { erro: 'Preencha este campo ou use "Não sei".' };
   if (Number.isNaN(n)) return { erro: 'Digite só números, como 12,5.' };
   const v = unidade === '%' ? n / 100 : n;
-  const [min, max] = LIMITES[id] || [-Infinity, Infinity];
-  if (v < min || v > max) {
-    const f = (x) => (unidade === '%' ? `${numInput(x * 100)}%` : brl(x));
-    return { erro: id === 'custo' || id === 'preco' ? 'Informe um valor maior que zero.' : `Informe um número entre ${f(min)} e ${f(max)}.` };
-  }
-  return { valor: v };
+  const erro = validarResposta(id, v, R());
+  return erro ? { erro } : { valor: v };
 }
 
 function ligarPergunta(passo) {
@@ -442,6 +451,10 @@ function ligarPergunta(passo) {
       iniciarSeNecessario();
       const v = b.dataset.valor;
       const r = R();
+      const avisoOpcao = passo.validar ? passo.validar(v, r) : '';
+      const areaAviso = $('[data-erro-opcoes]', el);
+      if (areaAviso) areaAviso.textContent = avisoOpcao;
+      if (avisoOpcao) return;
       $$('.opcao', el).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       let tipico = false;
       if (passo.aoEscolher) tipico = passo.aoEscolher(v, r);
@@ -472,9 +485,15 @@ function ligarPergunta(passo) {
   if (naoSei) naoSei.addEventListener('click', () => {
     iniciarSeNecessario();
     const r = R();
-    if (passo.tipo === 'numero') { r[passo.campo] = passo.tipico(r); marcarTipico(passo.campo, true); }
-    if (passo.tipo === 'varios') passo.campos(r).forEach((c) => { r[c.campo] = c.tipico; marcarTipico(c.campo, true); });
-    if (passo.tipo === 'precoMargem') { r.modo = 'margem'; r.margem = TIPICOS.margem; marcarTipico('margem', true); }
+    // Os valores típicos também passam pela conferência: o que não bate com as respostas não entra.
+    const proposta = {};
+    if (passo.tipo === 'numero') proposta[passo.campo] = passo.tipico(r);
+    if (passo.tipo === 'varios') passo.campos(r).forEach((c) => { proposta[c.campo] = c.tipico; });
+    if (passo.tipo === 'precoMargem') { proposta.modo = 'margem'; proposta.margem = TIPICOS.margem; }
+    const prob = validarCenario({ ...r, ...proposta });
+    if (prob) { $('[data-erro-junto]', form).textContent = prob.mensagem; return; }
+    Object.assign(r, proposta);
+    Object.keys(proposta).filter((k) => k !== 'modo').forEach((k) => marcarTipico(k, true));
     avancar();
   });
 
@@ -496,11 +515,16 @@ function ligarPergunta(passo) {
       if (res.erro) { if (ok) input.focus(); ok = false; } else novos[c.campo] = res.valor;
     }
     if (!ok) return;
+    const juntoEl = $('[data-erro-junto]', form);
     if (passo.validarJunto) {
       const msg = passo.validarJunto({ ...r, ...novos });
-      $('[data-erro-junto]', form).textContent = msg;
+      juntoEl.textContent = msg;
       if (msg) return;
     }
+    // As respostas também precisam fazer sentido juntas (preço acima do custo, margem possível, Simples até R$ 4,8 mi).
+    const prob = validarCenario({ ...r, ...(passo.tipo === 'precoMargem' ? { modo: r.modo || 'preco' } : {}), ...novos });
+    juntoEl.textContent = prob ? prob.mensagem : '';
+    if (prob) return;
     if (passo.tipo === 'precoMargem') {
       r.modo = r.modo || 'preco';
       if (r.modo === 'preco' && novos.preco !== undefined && r.custo && novos.preco <= 0) return;
@@ -515,6 +539,17 @@ function ligarPergunta(passo) {
 // Resultado: fica guardado até a pessoa enviar o cadastro
 // =========================================================================
 function concluir() {
+  const prob = validarCenario(R());
+  if (prob) {
+    // Resposta salva que não existe na vida real (ou ficou incoerente depois de voltar): leva a pessoa até ela.
+    const i = PASSOS.findIndex((p) => p.id === (PASSO_DO_CAMPO[prob.campo] || prob.campo));
+    if (i >= 0) {
+      estado.fase = 'perguntas';
+      estado.indice = i;
+      avisoPasso = prob.mensagem;
+      return render();
+    }
+  }
   estado.fase = 'resultado';
   const res = simular(R(), premissasAtuais());
   medir('sim_conclusao', { regime: R().regime, direcao: res.ok ? res.conclusao.direcao : (res.especifico ? 'especifico' : 'erro') });
@@ -935,9 +970,9 @@ function renderRelatorio(res) {
     for (const id of ['cbsCheia', 'ibsCheio']) {
       const input = $(`#c-${id}`, f);
       const n = lerNumero(input.value);
-      const ok = !Number.isNaN(n) && n >= 0 && n <= 40;
-      $(`#e-${id}`, f).textContent = ok ? '' : 'Informe um número entre 0 e 40.';
-      if (!ok) return;
+      const erro = Number.isNaN(n) ? 'Digite só números, como 10,5.' : validarResposta(id, n / 100);
+      $(`#e-${id}`, f).textContent = erro;
+      if (erro) return;
       novos[id] = n / 100;
     }
     estado.premissas = novos;

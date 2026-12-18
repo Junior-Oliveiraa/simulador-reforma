@@ -223,6 +223,8 @@ input::placeholder { color: #9A978E; font-weight: 400; }
 .campos-lado { display: grid; gap: 14px; }
 .campos-lado .campo + .campo { margin-top: 0; }
 .campos-lado + .campo-erro { margin-top: 10px; }
+.sim-form .campo-erro, .opcoes + .campo-erro { margin-top: 10px; line-height: 1.45; max-width: 60ch; }
+.sim-alerta { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: #FDECEA; color: var(--erro); font-size: .9375rem; font-weight: 600; line-height: 1.45; max-width: 60ch; }
 
 .alternar { border: 0; padding: 4px; margin: 0 0 16px; display: grid; grid-template-columns: 1fr 1fr; background: #EFEDE6; border-radius: 12px; }
 .alternar label { position: relative; cursor: pointer; }

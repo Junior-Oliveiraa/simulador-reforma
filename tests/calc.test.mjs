@@ -1,8 +1,8 @@
 // Testes do motor de cálculo. Rode com: node --test tests/calc.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { simular, faltando, fracaoComCredito } from '../js/calc.js';
-import { PREMISSAS } from '../js/config.js';
+import { simular, faltando, fracaoComCredito, validarResposta, validarCenario } from '../js/calc.js';
+import { PREMISSAS, TIPICOS, FATURAMENTO } from '../js/config.js';
 
 const perto = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} deveria ser ${b}`);
 const ano = (r, a) => r.anos.find((x) => x.ano === a);
@@ -185,4 +185,123 @@ test('Lead no formato do CRM: campos reconhecidos e respostas legíveis', async 
   assert.match(c.respostas['Contato comercial'], /aviso/);
   assert.equal('Margem desejada' in c.respostas, false);
   assert.match(c.respostas.Resultado, /até 2029/);
+});
+
+// ---------------------------------------------------------------- Respostas que existem na vida real
+const ok = (campo, v, e) => assert.equal(validarResposta(campo, v, e), '', `${campo} ${v} deveria passar`);
+const barra = (campo, v, e) => assert.notEqual(validarResposta(campo, v, e), '', `${campo} ${v} deveria ser barrado`);
+
+test('DAS: 0,33% e outros valores fora da faixa real são barrados', () => {
+  const comercio = { tipo: 'produto', faturamento: '30a100' };
+  barra('das', 0.0033, comercio);
+  barra('das', 0.01, comercio);
+  barra('das', 0.33, comercio);
+  ok('das', 0.06, comercio);
+  ok('das', 0.04, { tipo: 'produto', faturamento: 'ate30' });
+  barra('das', 0.15, { tipo: 'produto', faturamento: 'ate30' }); // 15% não existe para comércio até R$ 360 mil por ano
+  ok('das', 0.155, { tipo: 'servico', faturamento: 'ate30' });   // Anexo V
+  ok('das', 0.19, { tipo: 'servico', faturamento: '100a400' });
+  barra('das', 0.0033, { tipo: 'servico', faturamento: '100a400' });
+  assert.match(validarResposta('das', 0.0033, comercio), /Pretorian/);
+});
+
+test('ISS de 2% a 5%, ICMS até 25%, PIS e Cofins pelo regime', () => {
+  const servico = { tipo: 'servico', setor: 'tecnologia', regime: 'presumido' };
+  ok('issIcms', 0.02, servico); ok('issIcms', 0.05, servico);
+  barra('issIcms', 0.08, servico); barra('issIcms', 0.001, servico);
+  ok('issIcms', 0.18, { tipo: 'servico', setor: 'outroServico' }); // transporte paga ICMS
+  const prod = { tipo: 'produto', setor: 'varejo', regime: 'presumido' };
+  ok('issIcms', 0.18, prod); ok('issIcms', 0.07, prod);
+  barra('issIcms', 0.01, prod); barra('issIcms', 0.40, prod);
+  ok('issIcms', 0, { tipo: 'produto', setor: 'alimentos' });      // cesta básica pode ser isenta
+  ok('pisCofins', 0.0365, { regime: 'presumido' });
+  barra('pisCofins', 0.0925, { regime: 'presumido' });             // 9,25% é do Lucro Real
+  barra('pisCofins', 0.01, { regime: 'presumido' });
+  ok('pisCofins', 0.0925, { regime: 'real' }); ok('pisCofins', 0.0365, { regime: 'real' });
+  barra('pisCofins', 0.15, { regime: 'real' });
+});
+
+test('Créditos, partes do DAS e margem têm teto real', () => {
+  ok('creditoIcms', 0.12); barra('creditoIcms', 0.30);
+  ok('creditoPisCofins', 0.0925); barra('creditoPisCofins', 0.12);
+  ok('fracPisCofins', 0.155); barra('fracPisCofins', 0.6);
+  ok('fracIcmsIss', 0.335, { tipo: 'servico' }); barra('fracIcmsIss', 0.8, { tipo: 'servico' });
+  barra('fracIcmsIss', 0.4, { tipo: 'produto' });                  // ICMS passa de 34% do DAS só em erro
+  ok('semCreditoSemNota', 0.08); barra('semCreditoSemNota', 0.7);
+  ok('margem', 0.15); barra('margem', 0.95); barra('margem', 0.001);
+  ok('custo', 1200); barra('custo', 0); barra('custo', 0.5);
+  ok('cbsCheia', 0.105); barra('cbsCheia', 0.4); ok('ibsCheio', 0.187); barra('ibsCheio', 0.01);
+});
+
+test('Venda típica não passa do faturamento de um mês', () => {
+  barra('custo', 40000, { faturamento: 'ate30' });
+  ok('custo', 25000, { faturamento: 'ate30' });
+  barra('preco', 150000, { faturamento: '30a100' });
+  ok('preco', 150000, { faturamento: '100a400' });
+  assert.match(validarResposta('preco', 150000, { faturamento: '30a100' }), /faturamento de um mês/);
+});
+
+test('Cenário: Simples não passa de R$ 4,8 milhões por ano', () => {
+  assert.equal(validarCenario({ regime: 'simples', faturamento: '100a400' }), null);
+  for (const f of ['400a1500', 'acima1500']) {
+    const p = validarCenario({ regime: 'simples', faturamento: f });
+    assert.equal(p.campo, 'regime');
+    assert.match(p.mensagem, /4,8 milhões/);
+  }
+  assert.equal(validarCenario({ regime: 'presumido', faturamento: 'acima1500' }), null);
+});
+
+test('Cenário: preço abaixo do custo, prejuízo e margem irreal são barrados', () => {
+  const base = { tipo: 'servico', regime: 'simples', opcaoSimples: 'padrao', faturamento: '30a100', custo: 100, modo: 'preco', das: 0.06 };
+  assert.equal(validarCenario({ ...base, preco: 130 }), null);
+  assert.equal(validarCenario({ ...base, preco: 90 }).campo, 'preco');          // abaixo do custo
+  assert.match(validarCenario({ ...base, preco: 103 }).mensagem, /prejuízo/);   // acima do custo, mas os impostos comem tudo
+  assert.match(validarCenario({ ...base, preco: 900 }).mensagem, /margem seria/); // margem de 90%
+  const m = { ...base, modo: 'margem', margem: 0.7, das: 0.4 };
+  assert.ok(validarCenario(m));                                                  // 70% de margem + 40% de DAS
+});
+
+test('Cenário: partes do DAS somam no máximo 70%', () => {
+  const e = { tipo: 'servico', regime: 'simples', fracPisCofins: 0.30, fracIcmsIss: 0.44 };
+  assert.equal(validarCenario(e).campo, 'fracIcmsIss');
+  assert.equal(validarCenario({ ...e, fracPisCofins: 0.2, fracIcmsIss: 0.4 }), null);
+});
+
+test('Os valores de "Não sei" sempre passam: nenhuma faixa barra o típico', () => {
+  for (const tipo of ['servico', 'produto']) {
+    for (const faturamento of Object.keys(FATURAMENTO)) {
+      const simples = FATURAMENTO[faturamento].simples;
+      const regimes = simples ? ['simples', 'presumido', 'real'] : ['presumido', 'real'];
+      for (const regime of regimes) {
+        const e = { tipo, faturamento, regime, setor: tipo === 'servico' ? 'outroServico' : 'varejo' };
+        const t = {
+          simples: { das: TIPICOS.das[tipo], fracPisCofins: TIPICOS.fracPisCofins[tipo], fracIcmsIss: TIPICOS.fracIcmsIss[tipo] },
+          lucro: { issIcms: TIPICOS.issIcms[tipo], pisCofins: TIPICOS.pisCofins[regime === 'real' ? 'real' : 'presumido'],
+            creditoIcms: tipo === 'produto' ? TIPICOS.creditoIcms.produto : 0, creditoPisCofins: regime === 'real' ? TIPICOS.creditoPisCofins[tipo] : 0 },
+          custo: { semCreditoSalarios: TIPICOS.semCreditoSalarios[tipo], semCreditoSemNota: TIPICOS.semCreditoSemNota[tipo], semCreditoMei: TIPICOS.semCreditoMei[tipo] },
+        };
+        const tudo = { ...e, modo: 'margem', margem: TIPICOS.margem, custo: 100, ...(regime === 'simples' ? t.simples : t.lucro), ...t.custo };
+        assert.equal(validarCenario(tudo), null, `${tipo} ${faturamento} ${regime}: ${JSON.stringify(validarCenario(tudo))}`);
+      }
+    }
+  }
+});
+
+test('Servidor recusa respostas que não existem na vida real', async () => {
+  const { handleLead } = await import('../lib/lead.js');
+  const respostas = { tipo: 'produto', setor: 'varejo', faturamento: '30a100', clientes: 'consumidor', regime: 'simples', opcaoSimples: 'padrao',
+    custo: 100, modo: 'preco', preco: 130, das: 0.06, funcionarios: '1a5', contador: 'nao', preocupacao: 'preco', tipicos: [] };
+  const envia = (r, ip) => handleLead(new Request('http://x/api/lead', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+    body: JSON.stringify({ lead: { nome: 'Ana Teste', email: 'ana@exemplo.test', whatsapp: '82999990000' }, respostas: r, tempoMs: 5000 }),
+  }), { MODO_DEV: '1' });
+  const log = console.log;
+  console.log = () => {};
+  try {
+    assert.equal((await envia(respostas, '7.7.7.1')).status, 200);
+    const r = await envia({ ...respostas, das: 0.0033 }, '7.7.7.2');
+    assert.equal(r.status, 422);
+    assert.match((await r.json()).mensagem, /DAS/);
+    assert.equal((await envia({ ...respostas, regime: 'simples', faturamento: 'acima1500' }, '7.7.7.3')).status, 422);
+  } finally { console.log = log; }
 });

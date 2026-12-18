@@ -68,21 +68,48 @@ export const TIPICOS = {
   margem: 0.15,
 };
 
-// Limites aceitos em cada campo (em decimal, exceto R$).
+// Limites do que pode ser digitado. Só passa o que existe na vida real: o resultado
+// é tão fiel quanto as respostas. Percentuais em decimal. Quem passar do limite recebe
+// um aviso claro e o caminho para falar com o escritório (casos fora do comum).
+
+// Faixas de faturamento mensal. "teto" é o maior valor da faixa: uma venda típica não passa
+// do faturamento de um mês. O Simples Nacional vai até R$ 4,8 milhões por ano (R$ 400 mil por mês).
+export const FATURAMENTO = {
+  ate30: { rotulo: 'até R$ 30 mil', teto: 30_000, simples: true },
+  '30a100': { rotulo: 'R$ 30 mil a 100 mil', teto: 100_000, simples: true },
+  '100a400': { rotulo: 'R$ 100 mil a 400 mil', teto: 400_000, simples: true },
+  '400a1500': { rotulo: 'R$ 400 mil a 1,5 milhão', teto: 1_500_000, simples: false },
+  acima1500: { rotulo: 'mais de R$ 1,5 milhão', teto: 50_000_000, simples: false },
+};
+
+// Alíquota efetiva do DAS por tipo de empresa e faixa de faturamento (LC 123/2006, Anexos I a V).
+// Produto = Anexos I e II. Serviço = Anexos III, IV e V (e I para bares e restaurantes).
+// Mínimo: a menor alíquota efetiva da faixa, reduzida pela metade, porque produto monofásico,
+// substituição tributária, ISS retido e exportação tiram PIS, Cofins, ICMS ou ISS do DAS.
+// Máximo: a maior alíquota efetiva da faixa, com pequena folga (o faturamento é uma média).
+// Ex.: produto até R$ 360 mil por ano vai de 4% (Anexo I) a 6,15% (Anexo II).
+export const DAS_FAIXA = {
+  produto: { ate30: [0.02, 0.07], '30a100': [0.03, 0.10], '100a400': [0.04, 0.16] },
+  servico: { ate30: [0.02, 0.175], '30a100': [0.03, 0.20], '100a400': [0.04, 0.20] },
+};
+
 export const LIMITES = {
-  custo: [0.01, 1e9],
-  preco: [0.01, 1e9],
-  margem: [-0.5, 0.9],
-  das: [0, 0.33],
-  fracPisCofins: [0, 1],
-  fracIcmsIss: [0, 1],
-  issIcms: [0, 0.35],
-  pisCofins: [0, 0.15],
-  creditoIcms: [0, 0.35],
-  creditoPisCofins: [0, 0.15],
+  custo: [1, 50_000_000],                 // R$ por venda típica
+  preco: [1, 50_000_000],
+  margem: [0.01, 0.70],                   // lucro depois do custo e dos impostos, % do preço
+  das: [0.02, 0.20],                      // sem faixa de faturamento conhecida
+  fracPisCofins: [0, 0.35],               // parte do DAS que é PIS e Cofins (chega a 34% nas faixas altas)
+  fracIcmsIss: [0, 0.45],                 // parte do DAS que é ICMS ou ISS (ISS chega a 44,5% no Anexo IV)
+  somaFracoes: 0.70,                      // juntas, no máximo (o resto é IRPJ, CSLL e INSS)
+  issIcms: [0.02, 0.25],                  // ISS: 2% a 5% por lei. ICMS: até 25% nos estados.
+  pisCofins: [0.0365, 0.0925],            // Presumido: 3,65%. Real: de 3,65% a 9,25%.
+  creditoIcms: [0, 0.23],                 // não dá para recuperar mais que a maior alíquota de ICMS
+  creditoPisCofins: [0, 0.0925],          // Lucro Real: no máximo 9,25% do custo
   semCreditoSalarios: [0, 1],
-  semCreditoSemNota: [0, 1],
+  semCreditoSemNota: [0, 0.5],            // empresa formal não tem metade do custo sem nota
   semCreditoMei: [0, 1],
+  cbsCheia: [0.05, 0.12],                 // premissas de 2029 em diante (estimativas)
+  ibsCheio: [0.10, 0.22],
 };
 
 // Regime de IBS/CBS sugerido pelo setor (a pessoa confirma).

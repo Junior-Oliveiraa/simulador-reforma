@@ -1,6 +1,6 @@
 // Motor de cálculo do simulador. Sem dependência de tela: roda no navegador,
 // no servidor e nos testes. Todas as alíquotas vêm de config.js.
-import { PREMISSAS } from './config.js';
+import { PREMISSAS, LIMITES, FATURAMENTO, DAS_FAIXA } from './config.js';
 
 const vazio = (v) => v === undefined || v === null || v === '' || Number.isNaN(Number(v));
 
@@ -212,4 +212,138 @@ export function simular(e, p = PREMISSAS) {
       creditoCliente: ultimo.cbsValor + ultimo.ibsValor,
     },
   };
+}
+
+// ===========================================================================
+// Respostas que existem na vida real
+// ===========================================================================
+// Nada daqui muda o cálculo: só decide se uma resposta pode entrar nele.
+const fmt = (x, d = 2) => x.toLocaleString('pt-BR', { maximumFractionDigits: d });
+const pc = (x) => `${fmt(x * 100)}%`;
+const rs = (x) => x.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const FALE = ' Casos fora do comum, como produto monofásico, substituição tributária ou exportação, precisam de análise: fale com a Pretorian.';
+const EPS = 1e-9;
+
+/** Menor e maior valor possíveis de um campo, dado o que já foi respondido. */
+export function limitesDoCampo(campo, e = {}) {
+  const base = LIMITES[campo] ? [...LIMITES[campo]] : [-Infinity, Infinity];
+  const fat = FATURAMENTO[e.faturamento];
+  if ((campo === 'custo' || campo === 'preco') && fat) base[1] = Math.min(base[1], fat.teto);
+  if (campo === 'das') {
+    const faixa = DAS_FAIXA[e.tipo]?.[e.faturamento];
+    if (faixa) return [...faixa];
+  }
+  if (campo === 'fracIcmsIss' && e.tipo === 'produto') base[1] = 0.35;
+  if (campo === 'issIcms') {
+    if (e.tipo === 'servico') return e.setor === 'outroServico' ? [0.02, 0.25] : [0.02, 0.05];
+    if (e.tipo === 'produto') return [e.setor === 'alimentos' ? 0 : 0.04, 0.25];
+  }
+  if (campo === 'pisCofins' && e.regime === 'presumido') return [0.0365, 0.0365];
+  return base;
+}
+
+const AVISOS = {
+  custo: (v, [min, max], e) => (v < min
+    ? `O custo de uma venda precisa ser de pelo menos ${rs(min)}.`
+    : `Uma venda típica não passa do faturamento de um mês. Você informou faturamento mensal (${FATURAMENTO[e.faturamento]?.rotulo || 'menor'}) e um custo de ${rs(v)}. Confira o valor ou volte e ajuste o faturamento.`),
+  preco: (v, [min, max], e) => (v < min
+    ? `O preço de uma venda precisa ser de pelo menos ${rs(min)}.`
+    : `Uma venda típica não passa do faturamento de um mês. Você informou faturamento mensal (${FATURAMENTO[e.faturamento]?.rotulo || 'menor'}) e um preço de ${rs(v)}. Confira o valor ou volte e ajuste o faturamento.`),
+  margem: (v, [min, max]) => `Depois do custo e dos impostos, sobra na prática entre ${pc(min)} e ${pc(max)} do preço. Informe uma margem nessa faixa.`,
+  das: (v, [min, max], e) => `Uma empresa de ${e.tipo === 'produto' ? 'produto' : 'serviço'} no Simples${FATURAMENTO[e.faturamento] ? ` com faturamento mensal (${FATURAMENTO[e.faturamento].rotulo})` : ''} paga de ${pc(min)} a ${pc(max)} de DAS. Confira o percentual no extrato do Simples (PGDAS): é o valor do DAS dividido pelo faturamento do mês.${v < min ? FALE : ''}`,
+  fracPisCofins: (v, [min, max]) => `PIS e Cofins chegam a, no máximo, ${pc(max)} do DAS. Confira a divisão no extrato do Simples (PGDAS).`,
+  fracIcmsIss: (v, [min, max], e) => `${e.tipo === 'produto' ? 'O ICMS' : 'O ISS'} chega a, no máximo, ${pc(max)} do DAS. Confira a divisão no extrato do Simples (PGDAS).`,
+  issIcms: (v, [min, max], e) => (e.tipo === 'servico'
+    ? (e.setor === 'outroServico'
+      ? `O ISS fica entre 2% e 5%. Só o transporte e a comunicação pagam ICMS, de até ${pc(max)}.`
+      : 'O ISS fica entre 2% e 5%, por lei. Está na sua nota fiscal de serviço.')
+    : `O ICMS de uma venda fica entre ${pc(min)} e ${pc(max)}.${v < min ? FALE : ''}`),
+  pisCofins: (v, [min, max], e) => (e.regime === 'presumido'
+    ? `No Lucro Presumido, PIS e Cofins são 3,65% da venda.${FALE}`
+    : `No Lucro Real, PIS e Cofins ficam entre ${pc(min)} e ${pc(max)} da venda.${v < min ? FALE : ''}`),
+  creditoIcms: (v, [min, max]) => `Você não recupera mais de ${pc(max)} do custo em ICMS: é a maior alíquota do imposto.`,
+  creditoPisCofins: (v, [min, max]) => `No Lucro Real, o crédito de PIS e Cofins não passa de ${pc(max)} do custo.`,
+  semCreditoSalarios: (v, [min, max]) => `Informe uma parte de ${pc(min)} a ${pc(max)} do custo.`,
+  semCreditoSemNota: (v, [min, max]) => `Despesas sem nota fiscal não passam de ${pc(max)} do custo de uma empresa formal. Informe de ${pc(min)} a ${pc(max)}.`,
+  semCreditoMei: (v, [min, max]) => `Informe uma parte de ${pc(min)} a ${pc(max)} do custo.`,
+  cbsCheia: (v, [min, max]) => `A CBS cheia fica entre ${pc(min)} e ${pc(max)}.`,
+  ibsCheio: (v, [min, max]) => `O IBS cheio fica entre ${pc(min)} e ${pc(max)}.`,
+};
+
+/** Devolve o aviso se o valor não existe na vida real, ou '' se pode entrar. Percentuais em decimal. */
+export function validarResposta(campo, v, e = {}) {
+  const lim = limitesDoCampo(campo, e);
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < lim[0] - EPS || v > lim[1] + EPS) {
+    return (AVISOS[campo] || (() => 'Informe um valor possível.'))(v, lim, e);
+  }
+  return '';
+}
+
+/** Alíquota que a empresa paga hoje sobre o preço, ou null se faltar resposta. */
+export function aliquotaHoje(e) {
+  if (e.regime === 'simples') return vazio(e.das) ? null : Number(e.das);
+  if (vazio(e.issIcms) || vazio(e.pisCofins)) return null;
+  return Number(e.issIcms) + Number(e.pisCofins);
+}
+
+/** Margem de hoje quando a pessoa informa o preço, ou null se ainda faltar resposta. */
+export function margemHoje(e) {
+  if (e.modo !== 'preco' || vazio(e.custo) || vazio(e.preco)) return null;
+  const aliq = aliquotaHoje(e);
+  if (aliq === null) return null;
+  let cred = 0;
+  if (e.regime !== 'simples' && e.tipo === 'produto') {
+    if (vazio(e.creditoIcms)) return null;
+    cred += Number(e.creditoIcms);
+  }
+  if (e.regime === 'real') {
+    if (vazio(e.creditoPisCofins)) return null;
+    cred += Number(e.creditoPisCofins);
+  }
+  const preco = Number(e.preco);
+  return (preco - Number(e.custo) * (1 - cred) - preco * aliq) / preco;
+}
+
+const CAMPOS_NUMERICOS = [
+  'custo', 'preco', 'margem', 'das', 'fracPisCofins', 'fracIcmsIss', 'issIcms', 'pisCofins',
+  'creditoIcms', 'creditoPisCofins', 'semCreditoSalarios', 'semCreditoSemNota', 'semCreditoMei',
+];
+
+/**
+ * Confere as respostas entre si e uma a uma. Roda a cada passo, no resultado e no servidor.
+ * Só olha o que já foi respondido. Devolve o primeiro problema, { campo, mensagem }, ou null.
+ */
+export function validarCenario(e) {
+  if (e.regime === 'simples' && FATURAMENTO[e.faturamento] && !FATURAMENTO[e.faturamento].simples) {
+    return {
+      campo: 'regime',
+      mensagem: `O Simples Nacional vai até R$ 4,8 milhões por ano (R$ 400 mil por mês). Com faturamento mensal (${FATURAMENTO[e.faturamento].rotulo}), a empresa não cabe no Simples. Escolha Lucro Presumido ou Lucro Real, ou volte e corrija o faturamento.`,
+    };
+  }
+  for (const campo of CAMPOS_NUMERICOS) {
+    if (vazio(e[campo])) continue;
+    if (campo === 'preco' && e.modo !== 'preco') continue;
+    if (campo === 'margem' && e.modo !== 'margem') continue;
+    const mensagem = validarResposta(campo, Number(e[campo]), e);
+    if (mensagem) return { campo, mensagem };
+  }
+  if (!vazio(e.fracPisCofins) && !vazio(e.fracIcmsIss) && Number(e.fracPisCofins) + Number(e.fracIcmsIss) > LIMITES.somaFracoes + EPS) {
+    return { campo: 'fracIcmsIss', mensagem: `Juntas, as duas partes chegam a, no máximo, ${pc(LIMITES.somaFracoes)} do DAS: o resto é imposto de renda, CSLL e INSS. Confira no extrato do Simples (PGDAS).` };
+  }
+  if (e.modo === 'preco' && !vazio(e.custo) && !vazio(e.preco) && Number(e.preco) < Number(e.custo)) {
+    return { campo: 'preco', mensagem: `O preço (${rs(Number(e.preco))}) está abaixo do custo (${rs(Number(e.custo))}): a venda daria prejuízo. Confira os dois valores.` };
+  }
+  const m = margemHoje(e);
+  if (m !== null) {
+    const [, max] = LIMITES.margem;
+    if (m < -EPS) return { campo: 'preco', mensagem: `Com esse custo, esse preço e esses impostos, a venda daria prejuízo (margem de ${pc(m)}). Revise o custo, o preço ou as alíquotas.` };
+    if (m > max + EPS) return { campo: 'preco', mensagem: `Com esse custo, esse preço e esses impostos, a margem seria de ${pc(m)}, acima do que uma venda costuma ter (até ${pc(max)}). Revise o custo e o preço.` };
+  }
+  if (e.modo === 'margem' && !vazio(e.margem)) {
+    const aliq = aliquotaHoje(e);
+    if (aliq !== null && 1 - aliq - Number(e.margem) <= 0) {
+      return { campo: 'margem', mensagem: `A margem de ${pc(Number(e.margem))} mais os impostos de ${pc(aliq)} passam de 100% do preço. Reduza a margem.` };
+    }
+  }
+  return null;
 }

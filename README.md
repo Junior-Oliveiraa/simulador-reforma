@@ -43,6 +43,27 @@ Abra http://localhost:4321. Sem `LEAD_WEBHOOK_URL`, o lead aparece só no termin
 node --test tests/calc.test.mjs
 ```
 
+## Só entra resposta que existe na vida real
+
+Cada campo tem faixa própria em `js/config.js` (`LIMITES`, `FATURAMENTO`, `DAS_FAIXA`) e a regra está em `js/calc.js`
+(`validarResposta` e `validarCenario`). A tela barra o valor com o motivo, e o servidor confere de novo
+(`lib/lead.js` devolve 422), então não dá para contornar pelo navegador.
+
+- **DAS:** a faixa depende do tipo (produto ou serviço) e do faturamento, calculada pelos Anexos I a V da LC 123/2006.
+  O mínimo é metade da menor alíquota efetiva da faixa, porque monofásico, substituição tributária, ISS retido e
+  exportação tiram tributos do DAS. Ex.: produto com faturamento de R$ 30 mil a 100 mil por mês, de 3% a 10%.
+- **Simples Nacional:** só até R$ 4,8 milhões por ano (R$ 400 mil por mês).
+- **ISS:** de 2% a 5% (transporte e comunicação pagam ICMS, até 25%). **ICMS:** de 4% a 25% (0% em alimentos).
+- **PIS e Cofins:** Lucro Presumido, 3,65%. Lucro Real, de 3,65% a 9,25%.
+- **Créditos:** ICMS até 23% do custo e PIS/Cofins até 9,25%.
+- **Venda típica:** não passa do faturamento de um mês e o preço não fica abaixo do custo.
+- **Margem:** de 1% a 70% do preço. Preço, custo e impostos que dão prejuízo ou margem maior que 70% são barrados.
+- **Partes do DAS:** PIS/Cofins até 35%, ICMS/ISS até 45% (35% em produto) e as duas juntas até 70%.
+
+O "Não sei" usa os valores típicos de `TIPICOS`, e eles também passam pela conferência (há um teste que garante que
+nenhum deles é barrado). Casos fora do comum levam o aviso "fale com a Pretorian". Para mudar uma faixa, edite só o
+`config.js` e rode `npm test`.
+
 ## O que o webhook recebe
 
 O formato do webhook de leads do CRM da Pretorian (`lib/crm.js`): `nome`, `email`,
